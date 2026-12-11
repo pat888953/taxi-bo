@@ -122,7 +122,7 @@ function routeBearing(progress, points = activeLine, distances = cumulative) {
   return bearingBetween(before, after);
 }
 
-function animateLiveVehicle(target, bearing, progress = null) {
+function animateLiveVehicle(target, bearing, progress = null, immediatePosition = false) {
   const now = performance.now();
   const gap = lastFixTime === null ? Infinity : now - lastFixTime;
   const line = activeLine;
@@ -135,12 +135,14 @@ function animateLiveVehicle(target, bearing, progress = null) {
   const discontinuity = gap > 5000 || (previous && distanceMeters(previous, target) > 250)
     || (sameRoute && Math.abs(progress - previous.progress) * total > 250)
     || (previous && (onRoute ? !sameRoute : previous.line !== null));
-  const duration = discontinuity ? 0 : Math.max(300, Math.min(1500, gap));
+  // Live fixes already describe where the receiver was when sampled. Animating
+  // toward them over another GPS interval adds a full interval of road lag.
+  const duration = discontinuity || immediatePosition ? 0 : Math.max(300, Math.min(1500, gap));
   lastFixTime = now;
   if (liveMotionFrame !== null) cancelAnimationFrame(liveMotionFrame);
   const from = duration ? previous : { ...target, bearing, progress };
   const turn = ((bearing - from.bearing + 540) % 360) - 180;
-  let cameraBearing = duration ? map.getBearing() : bearing;
+  let cameraBearing = discontinuity ? bearing : map.getBearing();
   let lastFrame = now;
   const frame = time => {
     const t = duration ? Math.max(0, Math.min(1, (time - now) / duration)) : 1;
@@ -163,7 +165,9 @@ function animateLiveVehicle(target, bearing, progress = null) {
     const cameraSettling = typeof liveSpeedCamera !== 'undefined' && liveSpeedCamera && liveCameraAuto && liveSpeedCamera.isSettling();
     liveMotionFrame = t < 1 || Math.abs(headingTurn) > 0.1 || (followingVehicle && (Math.abs(cameraTurn) > 0.1 || cameraSettling)) ? requestAnimationFrame(frame) : null;
   };
-  liveMotionFrame = requestAnimationFrame(frame);
+  // Apply live coordinates now; heading and camera can continue settling.
+  if (immediatePosition) frame(now);
+  else liveMotionFrame = requestAnimationFrame(frame);
 }
 
 initializeNavigation();
@@ -679,7 +683,7 @@ function startLiveDrive() {
     },
     {
       enableHighAccuracy: true,
-      maximumAge: 1000,
+      maximumAge: 0,
       timeout: 12000
     }
   );
@@ -809,9 +813,10 @@ function handleLivePosition(position) {
 
   latestProgress = snapped.progress;
   const target = onRoute ? snapped.point : point;
-  const stationary = point.speed !== null && point.speed < 0.8 && displayedVehicle && distanceMeters(displayedVehicle, target) < 5;
+  const immediatePosition = simulationTimer === null;
+  const stationary = !immediatePosition && point.speed !== null && point.speed < 0.8 && displayedVehicle && distanceMeters(displayedVehicle, target) < 5;
   animateLiveVehicle(stationary ? displayedVehicle : target, stationary ? displayedVehicle.bearing : bearing,
-    stationary ? (displayedVehicle.line === activeLine ? displayedVehicle.progress : null) : onRoute ? snapped.progress : null);
+    stationary ? (displayedVehicle.line === activeLine ? displayedVehicle.progress : null) : onRoute ? snapped.progress : null, immediatePosition);
   map.getSource("rawVehicle").setData(pointFeature(point, bearing));
   map.getSource("snapTether").setData(snapped.distance > 8 ? lineFeature([point, snapped.point]) : lineFeature([]));
 

@@ -50,6 +50,25 @@ advance(6000);fix(.2);advance(16);assert.equal(displayedVehicle.progress,.2);
 const oldLine=activeLine;activeLine=oldLine.map(p=>({...p}));fix(.8);advance(16);
 assert.equal(displayedVehicle.line,activeLine);assert.equal(displayedVehicle.progress,.8);
 console.log('PASS GPS reacquisition and replacement route do not animate false journeys');
+// Reproduce a live car covering ~7 metres between one-second GPS fixes.
+advance(1000);
+const junctionProgress=.9;
+const approachProgress=junctionProgress-7/cumulative.at(-1);
+animateLiveVehicle(pointAtProgress(activeLine,cumulative,approachProgress),90,approachProgress,true);
+advance(1000);
+animateLiveVehicle(pointAtProgress(activeLine,cumulative,junctionProgress),90,junctionProgress,true);
+assert.equal(displayedVehicle.progress,junctionProgress,'live junction fix must apply before the next animation frame');
+advance(16);
+assert.equal(displayedVehicle.progress,junctionProgress,'old animation must not pull the marker back');
+// Small final corrections must reach the marker when stopping at a junction.
+const stoppedProgress=junctionProgress+3/cumulative.at(-1);
+animateLiveVehicle(pointAtProgress(activeLine,cumulative,stoppedProgress),90,stoppedProgress,true);
+assert.equal(displayedVehicle.progress,stoppedProgress);
+animateLiveVehicle(raw,180,null,true);
+assert.equal(displayedVehicle.latitude,raw.latitude);
+assert.equal(displayedVehicle.longitude,raw.longitude);
+assert.equal(displayedVehicle.line,null);
+console.log('PASS live junction fixes, stopping corrections, and off-route fixes apply immediately');
 `, context);
 
 // Replay/Brief must face the current road on long routes, not a distant bend.
